@@ -1013,6 +1013,13 @@ async fn substitute_request_fields(
     
     // Get URL as string for path/query substitution
     let mut url_string = request.url.to_string();
+    // Url parsing percent-encodes braces in path placeholders ({{field}} -> %7B%7Bfield%7D%7D).
+    // Normalize common encoded forms so placeholder replacement works for dynamic URL segments.
+    url_string = url_string
+        .replace("%7B%7B", "{{")
+        .replace("%7b%7b", "{{")
+        .replace("%7D%7D", "}}")
+        .replace("%7d%7d", "}}");
     
     // Build dependency graph for proper resolution order
     // The graph is used to determine field evaluation order, but multi-pass
@@ -1154,8 +1161,12 @@ async fn substitute_request_fields(
     // Apply all substitutions to body and URL
     for (field_name, substitution_value) in &all_substitutions {
         let field_placeholder = format!("{{{{{}}}}}", field_name);
+        let encoded_field_placeholder_upper = format!("%7B%7B{}%7D%7D", field_name);
+        let encoded_field_placeholder_lower = format!("%7b%7b{}%7d%7d", field_name);
         modified_body = modified_body.replace(&field_placeholder, substitution_value);
         url_string = url_string.replace(&field_placeholder, substitution_value);
+        url_string = url_string.replace(&encoded_field_placeholder_upper, substitution_value);
+        url_string = url_string.replace(&encoded_field_placeholder_lower, substitution_value);
         
         // Also check for JSON field replacements
         let json_field = format!("\"{}\":", field_name);
@@ -1301,6 +1312,7 @@ fn generate_value(generator_type: &str, index: usize) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::parse_raw_http_request;
     use tempfile::tempdir;
     use std::collections::HashMap;
     
@@ -1347,6 +1359,30 @@ mod tests {
         assert!(!result.contains("{{UUID}}"));
         assert!(!result.contains("{{TIMESTAMP}}"));
         assert!(result.contains("42")); // sequence number
+    }
+
+    #[tokio::test]
+    async fn test_substitute_encoded_url_placeholder() -> Result<()> {
+        let raw = "POST /transfer/{{target}} HTTP/1.1\r\nHost: example.com\r\n\r\n";
+        let mut request = parse_raw_http_request(raw)?;
+
+        // Url parsing encodes braces by default.
+        assert!(request.url.to_string().contains("%7B%7Btarget%7D%7D"));
+
+        let mut substitutions = HashMap::new();
+        substitutions.insert(
+            "target".to_string(),
+            FieldSource::Literal {
+                value: "alice".to_string(),
+            },
+        );
+
+        substitute_request_fields(&mut request, &substitutions, 0, None).await?;
+
+        assert!(request.url.path().ends_with("/transfer/alice"));
+        assert!(!request.url.to_string().contains("%7B%7Btarget%7D%7D"));
+
+        Ok(())
     }
     
     // ============================================
