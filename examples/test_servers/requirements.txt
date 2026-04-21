@@ -1,0 +1,10 @@
+# Flask server dependencies for RustRacer testing
+# Handles concurrent requests properly for race condition testing
+
+Flask==2.3.3
+gunicorn==21.2.0
+requests==2.31.0
+
+# Development dependencies
+flake8==6.0.0
+pytest==7.4.2

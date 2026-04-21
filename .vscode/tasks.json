@@ -1,0 +1,252 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "type": "cargo",
+            "command": "build",
+            "problemMatcher": [
+                "$rustc"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "label": "Cargo: Build (Debug)",
+            "detail": "cargo build",
+            "presentation": {
+                "echo": true,
+                "reveal": "silent",
+                "focus": false,
+                "panel": "shared"
+            }
+        },
+        {
+            "type": "cargo", 
+            "command": "build",
+            "args": ["--release"],
+            "problemMatcher": [
+                "$rustc"
+            ],
+            "group": "build",
+            "label": "Cargo: Build (Release)",
+            "detail": "cargo build --release",
+            "presentation": {
+                "echo": true,
+                "reveal": "silent", 
+                "focus": false,
+                "panel": "shared"
+            }
+        },
+        {
+            "type": "cargo",
+            "command": "check",
+            "problemMatcher": [
+                "$rustc"
+            ],
+            "group": "build",
+            "label": "Cargo: Check",
+            "detail": "cargo check - fast compile check",
+            "presentation": {
+                "echo": true,
+                "reveal": "silent",
+                "focus": false,
+                "panel": "shared"
+            }
+        },
+        {
+            "type": "cargo",
+            "command": "test",
+            "problemMatcher": [
+                "$rustc"
+            ],
+            "group": "test",
+            "label": "Cargo: Test",
+            "detail": "cargo test",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new"
+            }
+        },
+        {
+            "type": "cargo",
+            "command": "clean",
+            "problemMatcher": [],
+            "group": "build",
+            "label": "Cargo: Clean",
+            "detail": "cargo clean",
+            "presentation": {
+                "echo": true,
+                "reveal": "silent",
+                "focus": false,
+                "panel": "shared"
+            }
+        },
+        {
+            "type": "shell",
+            "command": "cargo",
+            "args": ["run", "--", "--help"],
+            "group": "build",
+            "label": "RustRace: Show Help",
+            "detail": "Display RustRace command line help",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": true,
+                "panel": "new"
+            },
+            "problemMatcher": []
+        },
+        {
+            "type": "shell",
+            "command": "cargo",
+            "args": ["clean"],
+            "group": "build",
+            "label": "Fix Rust-Analyzer: Clean & Restart",
+            "detail": "Clean build + restart rust-analyzer to fix macro errors",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": true,
+                "panel": "new"
+            },
+            "problemMatcher": [],
+            "dependsOrder": "sequence",
+            "dependsOn": [
+                "Cargo: Clean"
+            ]
+        },
+        {
+            "type": "shell",
+            "command": "cmd",
+            "args": ["/c", "cleanup-php-files.bat"],
+            "group": "build",
+            "label": "Cleanup: Remove PHP Files", 
+            "detail": "Remove unneeded PHP files (replaced by Flask server)",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": true,
+                "panel": "new"
+            },
+            "problemMatcher": []
+        },
+        {
+            "type": "shell",
+            "command": "python",
+            "args": ["flask_server.py"],
+            "options": {
+                "cwd": "${workspaceFolder}/examples/test_servers"
+            },
+            "group": "build",
+            "label": "🌐 Start Flask Test Server (Standalone)",
+            "detail": "Start Flask server independently - run this first, then use RustRace debug configs",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": true,
+                "panel": "dedicated",
+                "clear": true
+            },
+            "isBackground": false,
+            "problemMatcher": []
+        },
+        {
+            "type": "shell",
+            "command": "powershell",
+            "args": [
+                "-Command",
+                "$port = 8080; $listener = Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue; if ($listener) { Write-Host '✅ Flask server already running on port 8080'; Write-Host '🔗 Server available at http://localhost:8080'; exit 0; } else { Write-Host '🚀 Starting Flask server...'; Set-Location '${workspaceFolder}/examples/test_servers'; python flask_server.py; }"
+            ],
+            "group": "build",
+            "label": "Server: Start Flask Server",
+            "detail": "Start Flask server (or skip if already running)",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "dedicated",
+                "clear": false
+            },
+            "isBackground": true,
+            "problemMatcher": {
+                "pattern": [
+                    {
+                        "regexp": ".",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    }
+                ],
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": ".*(Starting Flask server|Flask server already running).*",
+                    "endsPattern": ".*(Running on http://|Server available at http://).*"
+                }
+            }
+        },
+        {
+            "type": "shell", 
+            "command": "taskkill",
+            "args": ["/F", "/IM", "python.exe", "/T"],
+            "group": "build",
+            "label": "Server: Stop Flask Server",
+            "detail": "Stop all Python processes (Flask servers)",
+            "presentation": {
+                "echo": true,
+                "reveal": "always", 
+                "focus": false,
+                "panel": "shared"
+            },
+            "problemMatcher": []
+        },
+        {
+            "type": "shell",
+            "command": "cmd",
+            "args": ["/c", "test-server-connection.bat"],
+            "group": "test",
+            "label": "Server: Test Connection", 
+            "detail": "Verify Flask server is running and accepting requests",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": true,
+                "panel": "new"
+            },
+            "problemMatcher": []
+        },
+        {
+            "type": "shell",
+            "command": "cmd", 
+            "args": ["/c", "start-gunicorn-server.bat"],
+            "group": "build",
+            "label": "Server: Start Gunicorn Server",
+            "detail": "Start production Gunicorn server with multiple workers", 
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": true,
+                "panel": "new"
+            },
+            "isBackground": true,
+            "problemMatcher": []
+        },
+        {
+            "label": "Build & Start Server for Debug",
+            "detail": "Build RustRacer and start Flask test server as prerequisites for debugging",
+            "dependsOrder": "parallel",
+            "dependsOn": [
+                "Cargo: Build (Debug)",
+                "Server: Start Flask Server"
+            ],
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "shared"
+            },
+            "problemMatcher": []
+        }
+    ]
+}

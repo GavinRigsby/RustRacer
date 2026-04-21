@@ -1,0 +1,67 @@
+[package]
+name = "rustrace"
+version = "0.1.0"
+edition = "2021"
+authors = ["RustRacer Contributors"]
+description = "Concurrent HTTP request testing tool for identifying race-condition behavior in web applications"
+license = "MIT"
+
+[[bin]]
+name = "rustrace"
+path = "src/main.rs"
+
+[dependencies]
+# HTTP Client with full protocol support
+reqwest = { version = "0.11", features = ["json", "stream", "cookies", "multipart"] }
+# Note: Using reqwest's internal http version to avoid conflicts
+
+# Async Runtime
+tokio = { version = "1", features = ["full"] }
+futures = "0.3"
+
+# CLI Argument Parsing
+clap = { version = "4.0", features = ["derive", "color"] }
+
+# Timing & Metrics
+chrono = { version = "0.4", features = ["serde"] }
+hdrhistogram = "7.5"
+statrs = "0.16"
+
+# Data Handling & Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9"
+bytes = "1.0"
+once_cell = "1.19"
+
+# Variable Generation
+uuid = { version = "1.0", features = ["v4"] }
+rand = "0.8"
+rand_distr = "0.4"
+
+# Error Handling
+anyhow = "1.0"
+thiserror = "1.0"
+
+# Logging
+tracing = { version = "0.1.40", features = ["std"] }
+tracing-subscriber = { version = "0.3.18", features = ["env-filter", "fmt", "std"] }
+
+# HTTP Parsing
+httparse = "1.8"
+url = "2.3"
+
+[profile.dev]
+# Enable debug symbols for variable inspection
+debug = true
+# Disable optimizations in debug builds for better debugging
+opt-level = 0
+
+[profile.release]
+# Keep some debug info even in release for profiling
+debug = 1
+opt-level = 3
+
+[dev-dependencies]
+tokio-test = "0.4"
+tempfile = "3.0"

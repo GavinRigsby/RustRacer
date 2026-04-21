@@ -1,0 +1,11 @@
+{
+  "LAPTOP001": {
+    "stock": 10
+  },
+  "PHONE001": {
+    "stock": 25
+  },
+  "TABLET001": {
+    "stock": 15
+  }
+}

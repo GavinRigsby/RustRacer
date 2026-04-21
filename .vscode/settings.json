@@ -1,0 +1,54 @@
+{
+    "rust-analyzer.linkedProjects": ["./Cargo.toml"],
+    "rust-analyzer.cargo.buildScripts.enable": true,
+    "rust-analyzer.procMacro.enable": true,
+    "rust-analyzer.procMacro.ignored": {},
+    "rust-analyzer.diagnostics.enable": true,
+    "rust-analyzer.checkOnSave.command": "check",
+    "rust-analyzer.checkOnSave.allTargets": true,
+    "rust-analyzer.assist.importGranularity": "module",
+    "rust-analyzer.assist.importPrefix": "by_self",
+    "rust-analyzer.cargo.autoreload": true,
+    "rust-analyzer.cargo.allFeatures": true,
+    "rust-analyzer.macro.enable": true,
+    "rust-analyzer.diagnostics.disabled": ["E0308", "macro-error", "unresolved-macro-call"],
+    "rust-analyzer.diagnostics.warningsAsHint": ["E0308"],
+    "rust-analyzer.hover.actions.enable": false,
+    "rust-analyzer.completion.callable.snippets": "none",
+    "rust-analyzer.diagnostics.experimental.enable": false,
+    "rust-analyzer.inlayHints.enable": true,
+    "rust-analyzer.inlayHints.typeHints.enable": true,
+    "rust-analyzer.inlayHints.parameterHints.enable": true,
+    "rust-analyzer.lens.enable": true,
+    "rust-analyzer.lens.methodReferences": true,
+    "rust-analyzer.lens.references": true,
+    "rust-analyzer.debug.engine": "vadimcn.vscode-lldb",
+    "rust-analyzer.debug.sourceFileMap": {
+        "/rustc/*": "${env:USERPROFILE}/.rustup/toolchains/*/lib/rustlib/src/rust/*"
+    },
+    "files.watcherExclude": {
+        "**/target/**": true
+    },
+    "files.exclude": {
+        "**/target/debug/**": true,
+        "**/target/release/build/**": true,
+        "**/target/release/deps/**": true
+    },
+    "search.exclude": {
+        "**/target": true,
+        "**/.git": true
+    },
+    "lldb.displayFormat": "auto",
+    "lldb.showDisassembly": "auto",
+    "lldb.dereferencePointers": true,
+    "lldb.suppressMissingSourceFiles": true,
+    "terminal.integrated.env.windows": {
+        "RUST_BACKTRACE": "1"
+    },
+    "terminal.integrated.env.linux": {
+        "RUST_BACKTRACE": "1"
+    },
+    "terminal.integrated.env.osx": {
+        "RUST_BACKTRACE": "1"  
+    }
+}

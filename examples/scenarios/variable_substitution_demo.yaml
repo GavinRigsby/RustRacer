@@ -1,0 +1,43 @@
+# Variable Substitution Demo Scenario
+# Demonstrates dynamic request generation with CSV data
+#
+# This scenario shows how to use field substitution
+# for testing with varying account IDs and transfer amounts.
+
+name: Variable Substitution Demo
+description: Test with dynamic field substitution from CSV files
+
+# Request file with template variables
+request_file: ../variable_substitution_demo.http
+
+# Test configuration
+threads: 8
+requests: 20
+
+# Burst pattern - waves of requests
+pattern: burst
+pattern_config:
+  - "wave_size:5"
+  - "wave_delay:100"
+
+# Field substitutions
+fields:
+  - "account_id:../field_data/accounts.csv#account_id"
+  - "amount:../field_data/transfer_amounts.txt"
+
+# One-to-one mapping (pairs fields together)
+substitution_strategy: one-to-one
+
+# HTTP settings
+http2: false
+timeout: 30
+connection_mode: shared
+
+# Assertions - we expect all requests to complete
+assert:
+  - "fail_count == 0"
+  - "total_requests == 20"
+
+# Verbose logging for demo
+verbose: 1
+log_responses: true

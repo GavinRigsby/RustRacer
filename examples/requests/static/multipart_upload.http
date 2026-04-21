@@ -1,0 +1,20 @@
+POST /api/upload HTTP/1.1
+Host: localhost:8080
+Content-Type: multipart/form-data; boundary=----RustRaceBoundary
+Accept: application/json
+
+------RustRaceBoundary
+Content-Disposition: form-data; name="username"
+
+testuser
+------RustRaceBoundary
+Content-Disposition: form-data; name="account_id"
+
+{{account_id}}
+------RustRaceBoundary
+Content-Disposition: form-data; name="file"; filename="upload.txt"
+Content-Type: text/plain
+
+This is the file content that will be uploaded.
+It can span multiple lines.
+------RustRaceBoundary--

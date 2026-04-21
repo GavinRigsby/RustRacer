@@ -1,0 +1,40 @@
+# Bank Transfer Race Condition Test Scenario
+# Tests for double-spend vulnerability in banking systems
+#
+# This scenario tests whether concurrent transfers can exploit
+# race conditions in balance validation.
+
+name: Bank Transfer Race Test
+description: Test for double-spend vulnerability in bank transfer API
+
+# Request configuration
+request_file: ../bank_transfer_vulnerable.http
+threads: 10
+requests: 50
+
+# Launch pattern - barrier ensures maximum collision probability
+pattern: barrier
+connection_mode: shared
+
+# Validation after test to check final balance
+validation_request: ../balance_validation.http
+validation_delay: 2
+
+# Expected final state - if race condition occurs,
+# balance will not match expected value
+expect:
+  - "balance=0"  # After 50x $100 transfers from $5000, should be $0
+
+# Assertions for CI/CD
+assert:
+  - "success_count <= 1"  # Only one transfer should succeed
+  - "race_confidence < 0.5"
+
+# Exit with failure if race detected
+fail_threshold: 0.7
+
+# Setup hook - reset server state before test
+before: "curl -s -X POST http://localhost:8080/reset"
+
+# TOCTOU monitoring
+toctou_fields: "balance,available_balance"

@@ -1,0 +1,122 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "python",
+            "request": "launch",
+            "name": "🌐 Start Flask Test Server",
+            "program": "${workspaceFolder}/examples/test_servers/flask_server.py",
+            "cwd": "${workspaceFolder}/examples/test_servers",
+            "console": "integratedTerminal",
+            "presentation": {
+                "group": "Server Management",
+                "order": 1
+            },
+            "internalConsoleOptions": "neverOpen"
+        },
+        {
+            "type": "lldb",
+            "request": "launch",
+            "name": "RustRace - Bank Transfer Vuln",
+            "program": "${workspaceFolder}/target/debug/rustrace",
+            "args": [
+                "-r", "./examples/bank_transfer_vulnerable.http",
+                "-t", "5",
+                "-n", "20", 
+                "-p", "barrier",
+                "-T", "10",
+                "-v",
+                "-L",
+                "-W", "./examples/balance_validation.http",
+                "-D", "3"
+            ],
+            "env": {
+                "RUST_LOG": "debug"
+            },
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "sourceLanguages": ["rust"],
+            "showDisplayString": true,
+            "expressions": "native",
+            "preLaunchTask": "Cargo: Build (Debug)"
+        },
+        {
+            "type": "lldb",
+            "request": "launch",
+            "name": "RustRace - Bank Transfer Secure",
+            "program": "${workspaceFolder}/target/debug/rustrace",
+            "args": [
+                "-r", "./examples/bank_transfer_secure.http",
+                "-t", "5",
+                "-n", "20", 
+                "-p", "barrier",
+                "-T", "10",
+                "-v",
+                "-L",
+                "-W", "./examples/balance_validation.http",
+                "-D", "3"
+            ],
+            "env": {
+                "RUST_LOG": "debug"
+            },
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "sourceLanguages": ["rust"],
+            "showDisplayString": true,
+            "expressions": "native",
+            "preLaunchTask": "Cargo: Build (Debug)"
+        },
+        {
+            "type": "lldb",
+            "request": "launch",
+            "name": "RustRace - Inventory Reserve Vuln",
+            "program": "${workspaceFolder}/target/debug/rustrace",
+            "args": [
+                "-r", "./examples/inventory_reserve_vulnerable.http",
+                "-t", "4",
+                "-n", "16", 
+                "-p", "barrier",
+                "-T", "10",
+                "-v",
+                "-L",
+                "-W", "./examples/inventory_validation.http",
+                "-D", "3"
+            ],
+            "env": {
+                "RUST_LOG": "debug"
+            },
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "sourceLanguages": ["rust"],
+            "showDisplayString": true,
+            "expressions": "native",
+            "preLaunchTask": "Cargo: Build (Debug)"
+        },
+        {
+            "type": "lldb",
+            "request": "launch",
+            "name": "RustRace - Inventory Reserve Secure",
+            "program": "${workspaceFolder}/target/debug/rustrace",
+            "args": [
+                "-r", "./examples/inventory_reserve_secure.http",
+                "-t", "4",
+                "-n", "16", 
+                "-p", "barrier",
+                "-T", "10",
+                "-v",
+                "-L",
+                "-W", "./examples/inventory_validation.http",
+                "-D", "3"
+            ],
+            "env": {
+                "RUST_LOG": "debug"
+            },
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "sourceLanguages": ["rust"],
+            "showDisplayString": true,
+            "expressions": "native",
+            "preLaunchTask": "Cargo: Build (Debug)"
+        }
+    ]
+}

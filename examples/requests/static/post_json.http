@@ -1,0 +1,8 @@
+POST /post HTTP/1.1
+Host: httpbin.org
+Content-Type: application/json
+Content-Length: 27
+User-Agent: RustRace/0.1.0
+Accept: application/json
+
+{"race_test": "concurrent"}

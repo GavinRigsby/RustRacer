@@ -1,0 +1,45 @@
+# Inventory Oversell Race Condition Test
+# Tests whether concurrent purchases can oversell limited stock
+#
+# This scenario tests if multiple concurrent purchase attempts
+# on a single item in stock can lead to overselling.
+
+name: Inventory Oversell Test
+description: Test for stock overselling in concurrent purchase attempts
+
+# Request configuration
+request_file: ../inventory_reserve_vulnerable.http
+threads: 15
+requests: 30
+
+# Staggered pattern to find timing windows
+pattern: staggered
+pattern_config:
+  - "offset_ms:10"
+
+connection_mode: fresh  # Each request gets fresh connection
+
+# Validation request
+validation_request: ../inventory_validation.http
+validation_delay: 1
+
+# Expected state after test
+expect:
+  - "stock=0"  # Stock should be depleted
+
+# Assertions
+assert:
+  - "success_count <= 5"  # Should have limited stock
+  - "fail_count >= 25"    # Most should fail due to no stock
+
+# CI failure threshold
+fail_threshold: 0.6
+
+# Setup - reset inventory state
+before: "curl -s -X POST http://localhost:8080/reset"
+
+# Timeout for slow servers
+timeout: 60
+
+# Enable response logging for debugging
+log_responses: false

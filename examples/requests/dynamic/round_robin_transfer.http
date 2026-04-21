@@ -1,0 +1,25 @@
+POST /transfer/{{target_id}} HTTP/1.1
+Host: 10.65.169.94:5000
+Accept-Language: en-US,en;q=0.9
+User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36
+Content-Type: multipart/form-data; boundary=----WebKitFormBoundaryB8xUv0gBbOqBvFjE
+Accept: */*
+Origin: http://10.65.169.94:5000
+Referer: http://10.65.169.94:5000/transfer/{{target_id}}
+Accept-Encoding: gzip, deflate, br
+Cookie: session={{session}}
+Connection: keep-alive
+
+------WebKitFormBoundaryB8xUv0gBbOqBvFjE
+Content-Disposition: form-data; name="fund_being_transferred"
+
+{{amount}}
+------WebKitFormBoundaryB8xUv0gBbOqBvFjE
+Content-Disposition: form-data; name="calculatedfee"
+
+{{fee}}
+------WebKitFormBoundaryB8xUv0gBbOqBvFjE
+Content-Disposition: form-data; name="receiver_amount"
+
+{{receiver_amount}}
+------WebKitFormBoundaryB8xUv0gBbOqBvFjE--

@@ -1,0 +1,8 @@
+POST /transfer_with_variables.php HTTP/1.1
+Host: localhost:8080
+Content-Type: application/json
+Content-Length: 90
+User-Agent: RustRace/0.1.0
+X-Request-ID: {{REQUEST_ID}}
+
+{"from_account": "{{account_id}}", "to_account": "user999", "amount": 50.00, "user": "{{user_name}}"}

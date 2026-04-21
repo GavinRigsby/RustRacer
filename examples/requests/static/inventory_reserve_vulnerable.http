@@ -1,0 +1,8 @@
+PUT /vulnerable_inventory.php HTTP/1.1
+Host: localhost:8080
+Content-Type: application/json
+Content-Length: 67
+User-Agent: RustRace/0.1.0
+X-Session-ID: race-session-inventory
+
+{"product_id": "LAPTOP001", "quantity": 1, "user_id": "user123"}

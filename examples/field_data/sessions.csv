@@ -1,0 +1,10 @@
+session_token,user_id,role
+abc123def456,user001,user
+xyz789ghi012,user002,user
+admin_token_1,admin001,admin
+test_token_01,test_user,tester
+priv_escalate,user003,user
+low_priv_sess,user004,guest
+mod_session_1,user005,moderator
+expired_tok_1,user006,user
+refresh_tok_1,user007,user
