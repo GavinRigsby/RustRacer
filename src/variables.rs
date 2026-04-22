@@ -224,39 +224,145 @@ impl AmountProgression {
     }
 }
 
-/// Evaluate a simple math expression with +, -, *, / operators
-/// Supports expressions like "10.50-0.50" or "100*0.05"
+/// Evaluate a math expression with +, -, *, /, unary signs, and parentheses.
+/// Supports expressions like "10-(10*0.05)", ".5*2", "(1+2)*3", and "10(10-1)".
 fn evaluate_math_expression(expr: &str) -> Option<f64> {
-    let expr = expr.trim();
-    
-    // Try parsing as a simple number first
-    if let Ok(n) = expr.parse::<f64>() {
-        return Some(n);
+    struct Parser<'a> {
+        input: &'a [u8],
+        pos: usize,
     }
-    
-    // Find operator and split (handle negative numbers carefully)
-    // Look for operators not at the start
-    let operators = ['+', '-', '*', '/'];
-    
-    for (i, c) in expr.char_indices().skip(1) {
-        if operators.contains(&c) {
-            let left = expr[..i].trim();
-            let right = expr[i+1..].trim();
-            
-            let left_val = left.parse::<f64>().ok()?;
-            let right_val = evaluate_math_expression(right)?; // Recursive for chained ops
-            
-            return Some(match c {
-                '+' => left_val + right_val,
-                '-' => left_val - right_val,
-                '*' => left_val * right_val,
-                '/' => if right_val != 0.0 { left_val / right_val } else { return None },
-                _ => return None,
-            });
+
+    impl<'a> Parser<'a> {
+        fn new(s: &'a str) -> Self {
+            Self {
+                input: s.as_bytes(),
+                pos: 0,
+            }
+        }
+
+        fn parse(mut self) -> Option<f64> {
+            let value = self.parse_expr()?;
+            self.skip_ws();
+            if self.pos == self.input.len() {
+                Some(value)
+            } else {
+                None
+            }
+        }
+
+        fn skip_ws(&mut self) {
+            while self.pos < self.input.len() && self.input[self.pos].is_ascii_whitespace() {
+                self.pos += 1;
+            }
+        }
+
+        fn peek(&mut self) -> Option<u8> {
+            self.skip_ws();
+            self.input.get(self.pos).copied()
+        }
+
+        fn consume(&mut self, ch: u8) -> bool {
+            self.skip_ws();
+            if self.input.get(self.pos).copied() == Some(ch) {
+                self.pos += 1;
+                true
+            } else {
+                false
+            }
+        }
+
+        fn starts_implicit_mul_factor(&mut self) -> bool {
+            // Keep implicit multiplication explicit and predictable:
+            // only allow adjacency before a parenthesized expression, e.g. 10(9).
+            matches!(self.peek(), Some(b'('))
+        }
+
+        // expr := term (('+' | '-') term)*
+        fn parse_expr(&mut self) -> Option<f64> {
+            let mut value = self.parse_term()?;
+            loop {
+                if self.consume(b'+') {
+                    value += self.parse_term()?;
+                } else if self.consume(b'-') {
+                    value -= self.parse_term()?;
+                } else {
+                    break;
+                }
+            }
+            Some(value)
+        }
+
+        // term := factor (('*' | '/') factor | implicit_mul factor)*
+        // implicit_mul is supported for adjacent parenthesized factors like
+        // 10(9) or (2+1)(4).
+        fn parse_term(&mut self) -> Option<f64> {
+            let mut value = self.parse_factor()?;
+            loop {
+                if self.consume(b'*') {
+                    value *= self.parse_factor()?;
+                } else if self.consume(b'/') {
+                    let rhs = self.parse_factor()?;
+                    if rhs == 0.0 {
+                        return None;
+                    }
+                    value /= rhs;
+                } else if self.starts_implicit_mul_factor() {
+                    // Implicit multiplication: adjacent factors without '*' operator.
+                    value *= self.parse_factor()?;
+                } else {
+                    break;
+                }
+            }
+            Some(value)
+        }
+
+        // factor := ('+' | '-') factor | number | '(' expr ')'
+        fn parse_factor(&mut self) -> Option<f64> {
+            if self.consume(b'+') {
+                return self.parse_factor();
+            }
+            if self.consume(b'-') {
+                return Some(-self.parse_factor()?);
+            }
+            if self.consume(b'(') {
+                let value = self.parse_expr()?;
+                if !self.consume(b')') {
+                    return None;
+                }
+                return Some(value);
+            }
+            self.parse_number()
+        }
+
+        fn parse_number(&mut self) -> Option<f64> {
+            self.skip_ws();
+            let start = self.pos;
+            let mut seen_digit = false;
+            let mut seen_dot = false;
+
+            while self.pos < self.input.len() {
+                let ch = self.input[self.pos];
+                if ch.is_ascii_digit() {
+                    seen_digit = true;
+                    self.pos += 1;
+                } else if ch == b'.' && !seen_dot {
+                    seen_dot = true;
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+
+            if !seen_digit {
+                return None;
+            }
+
+            let num = std::str::from_utf8(&self.input[start..self.pos]).ok()?;
+            num.parse::<f64>().ok()
         }
     }
-    
-    None
+
+    Parser::new(expr.trim()).parse()
 }
 
 // ============================================
@@ -1412,6 +1518,7 @@ mod tests {
     fn test_evaluate_multiplication() {
         assert_eq!(evaluate_math_expression("10*0.05"), Some(0.5));
         assert_eq!(evaluate_math_expression("100*1.5"), Some(150.0));
+        assert_eq!(evaluate_math_expression("10*.05"), Some(0.5));
     }
     
     #[test]
@@ -1428,10 +1535,21 @@ mod tests {
     
     #[test]
     fn test_evaluate_chained_operations() {
-        // The current implementation handles right-to-left for chained ops
-        // e.g., "10-5-2" -> 10 - (5-2) = 10 - 3 = 7
-        let result = evaluate_math_expression("10-5-2");
-        assert!(result.is_some());
+        // Left-associative subtraction: (10-5)-2 = 3
+        assert_eq!(evaluate_math_expression("10-5-2"), Some(3.0));
+    }
+
+    #[test]
+    fn test_evaluate_parentheses() {
+        assert_eq!(evaluate_math_expression("10-(10*0.05)"), Some(9.5));
+        assert_eq!(evaluate_math_expression("(10-2)*3"), Some(24.0));
+    }
+
+    #[test]
+    fn test_evaluate_implicit_multiplication() {
+        assert_eq!(evaluate_math_expression("10(10-1)"), Some(90.0));
+        assert_eq!(evaluate_math_expression("(2+1)(4)"), Some(12.0));
+        assert_eq!(evaluate_math_expression("2(3)(4)"), Some(24.0));
     }
     
     #[test]
@@ -1445,6 +1563,52 @@ mod tests {
         assert_eq!(evaluate_math_expression("abc"), None);
         assert_eq!(evaluate_math_expression(""), None);
         assert_eq!(evaluate_math_expression("10+"), None);
+        assert_eq!(evaluate_math_expression("2..3"), None);
+        assert_eq!(evaluate_math_expression("1 2"), None);
+    }
+
+    #[test]
+    fn test_evaluate_operator_precedence_and_associativity() {
+        assert_eq!(evaluate_math_expression("2+3*4"), Some(14.0));
+        assert_eq!(evaluate_math_expression("10-6/2"), Some(7.0));
+        assert_eq!(evaluate_math_expression("8/2*2"), Some(8.0));
+        assert_eq!(evaluate_math_expression("20-3*2+4"), Some(18.0));
+    }
+
+    #[test]
+    fn test_evaluate_unary_signs() {
+        assert_eq!(evaluate_math_expression("-5+2"), Some(-3.0));
+        assert_eq!(evaluate_math_expression("--5"), Some(5.0));
+        assert_eq!(evaluate_math_expression("+5"), Some(5.0));
+        assert_eq!(evaluate_math_expression("-(2+3)*4"), Some(-20.0));
+    }
+
+    #[test]
+    fn test_evaluate_nested_parentheses() {
+        assert_eq!(evaluate_math_expression("((2+3)*(4-1))/5"), Some(3.0));
+        assert_eq!(evaluate_math_expression("(1+(2*(3+(4-1))))"), Some(13.0));
+    }
+
+    #[test]
+    fn test_evaluate_implicit_multiplication_extended() {
+        assert_eq!(evaluate_math_expression("2(-3)"), Some(-6.0));
+        assert_eq!(evaluate_math_expression(".5(2)"), Some(1.0));
+        assert_eq!(evaluate_math_expression("20/(2(2+3))"), Some(2.0));
+    }
+
+    #[test]
+    fn test_evaluate_invalid_parentheses_and_operator_sequences() {
+        assert_eq!(evaluate_math_expression("((2+3)"), None);
+        assert_eq!(evaluate_math_expression("2+*3"), None);
+        assert_eq!(evaluate_math_expression("()"), None);
+        assert_eq!(evaluate_math_expression("2()"), None);
+        assert_eq!(evaluate_math_expression("2(3)4"), None);
+    }
+
+    #[test]
+    fn test_evaluate_division_by_zero_nested() {
+        assert_eq!(evaluate_math_expression("10/(5-5)"), None);
+        assert_eq!(evaluate_math_expression("10/(2*(3-3))"), None);
     }
     
     // ============================================
