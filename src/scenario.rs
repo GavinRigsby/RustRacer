@@ -106,6 +106,22 @@ pub struct Scenario {
     /// Verbosity level (0-3)
     #[serde(default)]
     pub verbose: u8,
+
+    /// Response success criteria matchers
+    #[serde(default)]
+    pub success_matchers: Vec<String>,
+
+    /// Fields for duplicate detection (comma-separated)
+    #[serde(default)]
+    pub duplicate_fields: Option<String>,
+
+    /// Duplicate detection mode
+    #[serde(default = "default_duplicate_mode")]
+    pub duplicate_mode: String,
+
+    /// Fall back to body hash when field extraction fails
+    #[serde(default)]
+    pub fallback_body_hash: bool,
 }
 
 // Default value functions for serde
@@ -117,6 +133,7 @@ fn default_timeout() -> u64 { 30 }
 fn default_substitution_strategy() -> String { "one-to-one".to_string() }
 fn default_validation_delay() -> u64 { 1 }
 fn default_toctou_fields() -> String { "balance,stock,quantity,remaining_stock,available_balance".to_string() }
+fn default_duplicate_mode() -> String { "all".to_string() }
 
 impl Scenario {
     /// Load a scenario from a YAML file

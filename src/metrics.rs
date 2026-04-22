@@ -418,7 +418,7 @@ pub fn calculate_metrics_summary(results: &ExecutionResults, toctou_fields: &[St
     // Calculate timing statistics for successful requests
     let successful_timings: Vec<f64> = results.request_timings
         .iter()
-        .filter(|t| t.success)
+        .filter(|t| t.transport_success)
         .map(|t| t.duration_micros as f64)
         .collect();
     
@@ -486,7 +486,7 @@ fn calculate_race_indicators(results: &ExecutionResults, timings: &[f64], toctou
     // Count duplicate response hashes
     let response_hashes: Vec<u64> = results.request_timings
         .iter()
-        .filter(|t| t.success && t.response_hash.is_some())
+        .filter(|t| t.transport_success && t.response_hash.is_some())
         .map(|t| t.response_hash.unwrap())
         .collect();
     
@@ -724,7 +724,7 @@ fn analyze_field_inconsistencies(
         std::collections::HashMap::new();
     
     for timing in &results.request_timings {
-        if !timing.success {
+        if !timing.transport_success {
             continue;
         }
         
@@ -1053,7 +1053,7 @@ pub fn analyze_timing_buckets(results: &ExecutionResults, bucket_count: usize, t
         let delay_upper = chunk.last().map(|(_, d, _)| *d + 1).unwrap_or(1);
         
         let request_count = chunk.len();
-        let success_count = chunk.iter().filter(|(_, _, t)| t.success).count();
+        let success_count = chunk.iter().filter(|(_, _, t)| t.transport_success).count();
         
         // Count field value clobbering within this bucket (TOCTOU detection)
         // This checks if multiple requests in this bucket saw the same field value
@@ -1229,7 +1229,7 @@ pub fn analyze_request_ordering(results: &ExecutionResults) -> RequestOrderingAn
                 completion_position: completion_pos,
                 duration_micros: timing.duration_micros,
                 status_code: timing.status_code,
-                success: timing.success,
+                success: timing.transport_success,
             }
         })
         .collect();
@@ -1246,7 +1246,7 @@ pub fn analyze_request_ordering(results: &ExecutionResults) -> RequestOrderingAn
                 completion_position: completion_order.len() - 1 - i,
                 duration_micros: timing.duration_micros,
                 status_code: timing.status_code,
-                success: timing.success,
+                success: timing.transport_success,
             }
         })
         .collect();
@@ -1345,7 +1345,7 @@ pub fn print_request_ordering_analysis(results: &ExecutionResults) {
 pub fn generate_timing_histogram(results: &ExecutionResults, bucket_count: usize) -> TimingHistogram {
     let timings: Vec<f64> = results.request_timings
         .iter()
-        .filter(|t| t.success)
+        .filter(|t| t.transport_success)
         .map(|t| t.duration_micros as f64)
         .collect();
     
@@ -1498,7 +1498,7 @@ pub fn analyze_correlations(results: &ExecutionResults) -> CorrelationAnalysis {
     let launch_durations: Vec<(f64, f64)> = timings
         .iter()
         .enumerate()
-        .filter(|(_, t)| t.success)
+        .filter(|(_, t)| t.transport_success)
         .map(|(i, t)| (i as f64, t.duration_micros as f64))
         .collect();
     
@@ -1523,7 +1523,7 @@ pub fn analyze_correlations(results: &ExecutionResults) -> CorrelationAnalysis {
     let launch_success: Vec<(f64, f64)> = timings
         .iter()
         .enumerate()
-        .map(|(i, t)| (i as f64, if t.success { 1.0 } else { 0.0 }))
+        .map(|(i, t)| (i as f64, if t.transport_success { 1.0 } else { 0.0 }))
         .collect();
     
     if launch_success.len() >= 2 {
@@ -1574,7 +1574,7 @@ pub fn analyze_correlations(results: &ExecutionResults) -> CorrelationAnalysis {
     if thread_ids.len() > 1 {
         let thread_durations: Vec<(f64, f64)> = timings
             .iter()
-            .filter(|t| t.success)
+            .filter(|t| t.transport_success)
             .map(|t| (t.thread_id as f64, t.duration_micros as f64))
             .collect();
         
@@ -1597,7 +1597,7 @@ pub fn analyze_correlations(results: &ExecutionResults) -> CorrelationAnalysis {
     // Correlation 5: Response hash diversity vs timing (for race detection)
     let hash_timing: Vec<(f64, f64)> = timings
         .iter()
-        .filter(|t| t.success && t.response_hash.is_some())
+        .filter(|t| t.transport_success && t.response_hash.is_some())
         .map(|t| ((t.response_hash.unwrap() % 1000) as f64, t.duration_micros as f64))
         .collect();
     
@@ -1611,13 +1611,13 @@ pub fn analyze_correlations(results: &ExecutionResults) -> CorrelationAnalysis {
         
         let fast_hashes: std::collections::HashSet<u64> = timings
             .iter()
-            .filter(|t| t.success && t.response_hash.is_some() && (t.duration_micros as f64) < median_duration)
+            .filter(|t| t.transport_success && t.response_hash.is_some() && (t.duration_micros as f64) < median_duration)
             .map(|t| t.response_hash.unwrap())
             .collect();
         
         let slow_hashes: std::collections::HashSet<u64> = timings
             .iter()
-            .filter(|t| t.success && t.response_hash.is_some() && (t.duration_micros as f64) >= median_duration)
+            .filter(|t| t.transport_success && t.response_hash.is_some() && (t.duration_micros as f64) >= median_duration)
             .map(|t| t.response_hash.unwrap())
             .collect();
         

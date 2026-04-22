@@ -9,6 +9,7 @@ mod executor;
 mod hooks;
 mod metrics;
 mod parser;
+mod response_matchers;
 mod scenario;
 mod variables;
 
@@ -201,6 +202,28 @@ pub struct Args {
     #[arg(short = 'x', long, value_name = "URL",
           help = "Proxy URL (e.g., 'http://127.0.0.1:8080' or 'user:pass@proxy:8080')")]
     pub proxy: Option<String>,
+
+    /// Response success criteria (can be specified multiple times)
+    /// Examples: "status:200", "[status:200,body_contains:success]", "json:balance=100"
+    #[arg(long = "success-when", action = clap::ArgAction::Append, value_name = "MATCHER",
+          help = "Define response success criteria (use [] for AND, () for OR)")]
+    pub success_matchers: Vec<String>,
+
+    /// Fields to extract for duplicate detection
+    /// Examples: "balance", "user.id", "data[0].amount"  
+    #[arg(long = "duplicate-fields", value_name = "FIELDS",
+          help = "JSON/multipart fields for duplicate detection (comma-separated)")]
+    pub duplicate_fields: Option<String>,
+
+    /// Duplicate detection mode: all, any, weighted
+    #[arg(long = "duplicate-mode", default_value = "all",
+          value_parser = clap::builder::PossibleValuesParser::new(["all", "any", "weighted"]),
+          help = "How to combine duplicate fields (all=must match all, any=match any)")]
+    pub duplicate_mode: String,
+
+    /// Fall back to full body hash when no fields can be extracted
+    #[arg(long = "fallback-body-hash", help = "Use full body hash when field extraction fails")]
+    pub fallback_body_hash: bool,
 }
 
 #[tokio::main]
@@ -339,6 +362,19 @@ async fn main() -> Result<()> {
     println!("└─────────────────────────────────────────────────────────┘");
     println!();
     
+    // Build response matcher config from CLI arguments
+    let matcher_config = if !args.success_matchers.is_empty() || args.duplicate_fields.is_some() {
+        let config = response_matchers::build_matcher_config_from_args(
+            &args.success_matchers,
+            args.duplicate_fields.as_deref(),
+            &args.duplicate_mode,
+            args.fallback_body_hash,
+        )?;
+        Some(config)
+    } else {
+        None
+    };
+    
     let results = executor::execute_concurrent_requests(
         client_config.clone(),
         requests,
@@ -347,6 +383,7 @@ async fn main() -> Result<()> {
         &args.launch_pattern,
         args.pattern_config.as_deref(),
         args.log_responses,
+        matcher_config.clone(),
     ).await?;
     
     // Run validation request if provided
@@ -366,6 +403,7 @@ async fn main() -> Result<()> {
             client_config.clone(),
             validation_requests,
             args.log_responses,
+            matcher_config.clone(),
         ).await?;
         
         println!("✅ Validation complete: {}/{} successful", 
@@ -376,7 +414,7 @@ async fn main() -> Result<()> {
             // Get the first successful validation response body
             let validation_body = validation_results.request_timings
                 .iter()
-                .filter(|t| t.success)
+                .filter(|t| t.transport_success)
                 .filter_map(|t| t.response_body.as_ref())
                 .next();
             
@@ -597,6 +635,12 @@ fn merge_scenario_with_args(cli_args: Args, scenario: scenario::Scenario) -> Arg
         
         // Keep scenario reference
         scenario: cli_args.scenario,
+        
+        // Response matcher fields (can be overridden by scenario)
+        success_matchers: if scenario.success_matchers.is_empty() { cli_args.success_matchers } else { scenario.success_matchers },
+        duplicate_fields: scenario.duplicate_fields.or(cli_args.duplicate_fields),
+        duplicate_mode: scenario.duplicate_mode,
+        fallback_body_hash: scenario.fallback_body_hash,
         
         // These are kept from CLI or defaults - scenario doesn't override
         no_cookies: cli_args.no_cookies,

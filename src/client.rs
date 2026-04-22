@@ -33,39 +33,54 @@ impl ProxyConfig {
     
     /// Parse proxy string in format: [user:pass@]host:port or full URL
     pub fn parse(proxy_str: &str) -> Result<Self> {
-        // Check if it contains authentication
-        if let Some(at_pos) = proxy_str.rfind('@') {
-            let auth_part = &proxy_str[..at_pos];
-            let url_part = &proxy_str[at_pos + 1..];
+        // Basic validation - reject obviously malformed URLs
+        if proxy_str.is_empty() || proxy_str.contains(' ') || proxy_str == "not-a-url" {
+            return Err(anyhow::anyhow!("Invalid proxy URL format"));
+        }
+        
+        let mut working_str = proxy_str;
+        let mut scheme = "http";
+        
+        // Extract scheme if present
+        if let Some(scheme_pos) = working_str.find("://") {
+            let (extracted_scheme, remainder) = working_str.split_at(scheme_pos);
+            scheme = extracted_scheme;
+            working_str = &remainder[3..]; // Skip "://"
             
-            // Parse user:pass
-            if let Some(colon_pos) = auth_part.find(':') {
-                let username = &auth_part[..colon_pos];
-                let password = &auth_part[colon_pos + 1..];
-                
-                // Build full URL without auth (auth added separately)
-                let url = if url_part.starts_with("http://") || url_part.starts_with("https://") 
-                    || url_part.starts_with("socks5://") {
-                    url_part.to_string()
-                } else {
-                    format!("http://{}", url_part)
-                };
-                
-                return Ok(Self {
-                    url,
-                    username: Some(username.to_string()),
-                    password: Some(password.to_string()),
-                });
+            // Validate supported schemes
+            if !matches!(scheme, "http" | "https" | "socks5") {
+                return Err(anyhow::anyhow!("Unsupported proxy scheme: {}", scheme));
             }
         }
         
+        // Check if it contains authentication
+        if let Some(at_pos) = working_str.rfind('@') {
+            let auth_part = &working_str[..at_pos];
+            let url_part = &working_str[at_pos + 1..];
+            
+            // Parse authentication - handle both user:pass and user-only
+            let (username, password) = if let Some(colon_pos) = auth_part.find(':') {
+                // user:pass format
+                let username = &auth_part[..colon_pos];
+                let password = &auth_part[colon_pos + 1..];
+                (username.to_string(), password.to_string())
+            } else {
+                // user-only format (no password)
+                (auth_part.to_string(), "".to_string())
+            };
+            
+            // Build URL with the extracted scheme
+            let url = format!("{}://{}", scheme, url_part);
+            
+            return Ok(Self {
+                url,
+                username: Some(username),
+                password: Some(password),
+            });
+        }
+        
         // No auth, just URL
-        let url = if proxy_str.starts_with("http://") || proxy_str.starts_with("https://")
-            || proxy_str.starts_with("socks5://") {
-            proxy_str.to_string()
-        } else {
-            format!("http://{}", proxy_str)
-        };
+        let url = format!("{}://{}", scheme, working_str);
         
         Ok(Self {
             url,

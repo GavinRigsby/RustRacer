@@ -1,9 +1,10 @@
 use crate::client::{ClientConfig, ConnectionMode};
 use crate::parser::{ParsedRequest, RequestBody, MultipartPart};
+use crate::response_matchers::ResponseMatcherConfig;
 use anyhow::Result;
 use futures::future::join_all;
 use reqwest::Client;
-use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, hash_map::DefaultHasher};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,6 +18,137 @@ fn calculate_response_hash(body: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     body.hash(&mut hasher);
     hasher.finish()
+}
+
+/// Helper function to create RequestTiming for successful responses
+fn create_successful_request_timing(
+    request_id: usize,
+    thread_id: usize,
+    start_time: Instant,
+    end_time: Instant,
+    duration_micros: u128,
+    status_code: u16,
+    response_body: Option<String>,
+    response_hash: Option<u64>,
+    response_headers: HashMap<String, String>,
+    matcher_config: Option<&ResponseMatcherConfig>,
+) -> Result<RequestTiming> {
+    let transport_success = (200..300).contains(&status_code);
+    let response_length = response_body.as_ref().map_or(0, |b| b.len());
+    
+    // Evaluate matchers if configured
+    let (logical_success, extracted_fields, field_signature, matcher_failure_reason) = 
+        if let Some(config) = matcher_config {
+            evaluate_response_with_config(
+                status_code,
+                &response_headers,
+                response_body.as_deref().unwrap_or(""),
+                config,
+            )?
+        } else {
+            // No matchers configured - use transport success as logical success
+            (transport_success, HashMap::new(), None, None)
+        };
+    
+    Ok(RequestTiming {
+        request_id,
+        thread_id,
+        start_time,
+        end_time,
+        duration_micros,
+        status_code: Some(status_code),
+        transport_success,
+        logical_success,
+        error_message: None,
+        response_body: response_body.clone(),
+        response_length,
+        response_hash,
+        extracted_fields,
+        field_signature,
+        response_headers,
+        matcher_failure_reason,
+    })
+}
+
+/// Helper function to create RequestTiming for failed responses
+fn create_failed_request_timing(
+    request_id: usize,
+    thread_id: usize,
+    start_time: Instant,
+    end_time: Instant,
+    duration_micros: u128,
+    error_message: String,
+) -> RequestTiming {
+    RequestTiming {
+        request_id,
+        thread_id,
+        start_time,
+        end_time,
+        duration_micros,
+        status_code: None,
+        transport_success: false,
+        logical_success: false,
+        error_message: Some(error_message.clone()),
+        response_body: None,
+        response_length: 0,
+        response_hash: None,
+        extracted_fields: HashMap::new(),
+        field_signature: None,
+        response_headers: HashMap::new(),
+        matcher_failure_reason: Some(error_message),
+    }
+}
+
+/// Evaluate response using matcher configuration
+fn evaluate_response_with_config(
+    status_code: u16,
+    headers: &HashMap<String, String>,
+    body: &str,
+    config: &ResponseMatcherConfig,
+) -> Result<(bool, HashMap<String, String>, Option<String>, Option<String>)> {
+    use crate::response_matchers::{parse_all_matchers, evaluate_response_matchers, extract_fields_for_duplicate_detection, calculate_field_signature};
+    
+    // Parse matchers
+    let matchers = parse_all_matchers(&config.matchers)?;
+    
+    // Evaluate matchers
+    let matcher_result = evaluate_response_matchers(
+        &matchers,
+        status_code,
+        headers,
+        body,
+        &config.logic_mode,
+    );
+    
+    // Extract fields for duplicate detection if enabled
+    let extracted_fields = if config.duplicate_detection_enabled {
+        extract_fields_for_duplicate_detection(body, headers, &config.duplicate_fields)
+    } else {
+        HashMap::new()
+    };
+    
+    // Calculate field signature
+    let field_signature = if !extracted_fields.is_empty() {
+        calculate_field_signature(&extracted_fields)
+    } else if config.fallback_to_body_hash {
+        // Fallback to body hash if no fields extracted and fallback enabled
+        Some(format!("body_hash:{}", calculate_response_hash(body)))
+    } else {
+        None
+    };
+    
+    let matcher_failure_reason = if !matcher_result.matcher_failures.is_empty() {
+        Some(matcher_result.matcher_failures.join("; "))
+    } else {
+        None
+    };
+    
+    Ok((
+        matcher_result.logical_success,
+        extracted_fields,
+        field_signature,
+        matcher_failure_reason,
+    ))
 }
 
 /// Build a reqwest multipart form from parsed multipart parts
@@ -89,12 +221,31 @@ pub struct RequestTiming {
     pub end_time: Instant,
     pub duration_micros: u128,
     pub status_code: Option<u16>,
-    pub success: bool,
+    /// Transport-level success (HTTP 2xx status)
+    pub transport_success: bool,
+    /// Logical success (matches user-defined criteria)
+    #[allow(dead_code)]
+    pub logical_success: bool,
     pub error_message: Option<String>,
     /// Captured response body for race condition analysis
     pub response_body: Option<String>,
-    /// Hash of response body for quick duplicate detection
+    /// Response body length
+    #[allow(dead_code)]
+    pub response_length: usize,
+    /// Hash of response body for quick duplicate detection (fallback)
     pub response_hash: Option<u64>,
+    /// Extracted fields for field-based duplicate detection
+    #[allow(dead_code)]
+    pub extracted_fields: std::collections::HashMap<String, String>,
+    /// Field signature for duplicate comparison
+    #[allow(dead_code)]
+    pub field_signature: Option<String>,
+    /// Response headers for header-based matching
+    #[allow(dead_code)]
+    pub response_headers: std::collections::HashMap<String, String>,
+    /// Reason for matcher failure (if logical_success is false)
+    #[allow(dead_code)]
+    pub matcher_failure_reason: Option<String>,
 }
 
 /// Execute concurrent HTTP requests with precise timing synchronization
@@ -105,7 +256,8 @@ pub async fn execute_concurrent_requests(
     total_requests: usize,
     launch_pattern: &str,
     pattern_config: Option<&str>,
-    log_responses: bool
+    log_responses: bool,
+    matcher_config: Option<ResponseMatcherConfig>,
 ) -> Result<ExecutionResults> {
     let pattern = parse_launch_pattern(launch_pattern, pattern_config)?;
     
@@ -118,27 +270,27 @@ pub async fn execute_concurrent_requests(
     let request_handles = match pattern {
         LaunchPattern::Barrier => {
             execute_barrier_pattern(
-                clients, request_templates, total_requests, thread_count, log_responses
+                clients, request_templates, total_requests, thread_count, log_responses, matcher_config.as_ref()
             ).await
         }
         LaunchPattern::Burst { wave_size, wave_delay } => {
             execute_burst_pattern(
-                clients, request_templates, total_requests, thread_count, wave_size, wave_delay, log_responses
+                clients, request_templates, total_requests, thread_count, wave_size, wave_delay, log_responses, matcher_config.as_ref()
             ).await
         }
         LaunchPattern::Ramp { initial_delay, increment } => {
             execute_ramp_pattern(
-                clients, request_templates, total_requests, thread_count, initial_delay, increment, log_responses
+                clients, request_templates, total_requests, thread_count, initial_delay, increment, log_responses, matcher_config.as_ref()
             ).await
         }
         LaunchPattern::Staggered { offset_micros } => {
             execute_staggered_pattern(
-                clients, request_templates, total_requests, thread_count, offset_micros, log_responses
+                clients, request_templates, total_requests, thread_count, offset_micros, log_responses, matcher_config.as_ref()
             ).await
         }
         LaunchPattern::Poisson { lambda } => {
             execute_poisson_pattern(
-                clients, request_templates, total_requests, thread_count, lambda, log_responses
+                clients, request_templates, total_requests, thread_count, lambda, log_responses, matcher_config.as_ref()
             ).await
         }
     };
@@ -155,7 +307,7 @@ pub async fn execute_concurrent_requests(
             r.as_ref()
                 .ok()
                 .and_then(|inner| inner.as_ref().ok())
-                .map(|t| t.success)
+                .map(|t| t.transport_success)
                 .unwrap_or(false)
         })
         .count();
@@ -309,6 +461,7 @@ async fn execute_barrier_pattern(
     total_requests: usize,
     thread_count: usize,
     log_responses: bool,
+    matcher_config: Option<&ResponseMatcherConfig>,
 ) -> Vec<tokio::task::JoinHandle<Result<RequestTiming>>> {
     println!("  🚧 Barrier: All {} requests will fire simultaneously", total_requests);
     
@@ -321,6 +474,7 @@ async fn execute_barrier_pattern(
         let client = clients[request_id % clients.len()].clone();
         let barrier = barrier.clone();
         let request_template = request_templates[request_id % request_templates.len()].clone();
+        let matcher_config_clone = matcher_config.cloned();
         
         let handle = tokio::spawn(async move {
             execute_single_request_with_barrier(
@@ -330,6 +484,7 @@ async fn execute_barrier_pattern(
                 request_template,
                 barrier,
                 log_responses,
+                matcher_config_clone.as_ref(),
             ).await
         });
         
@@ -348,6 +503,7 @@ async fn execute_burst_pattern(
     wave_size: usize,
     wave_delay: Duration,
     log_responses: bool,
+    matcher_config: Option<&ResponseMatcherConfig>,
 ) -> Vec<tokio::task::JoinHandle<Result<RequestTiming>>> {
     println!("  🌊 Burst: {} requests in waves of {}, {}ms between waves", 
           total_requests, wave_size, wave_delay.as_millis());
@@ -368,6 +524,7 @@ async fn execute_burst_pattern(
             let client = clients[request_id % clients.len()].clone();
             let barrier = wave_barrier.clone();
             let request_template = request_templates[request_id % request_templates.len()].clone();
+            let matcher_config_clone = matcher_config.cloned();
             
             let handle = tokio::spawn(async move {
                 execute_single_request_with_barrier(
@@ -377,6 +534,7 @@ async fn execute_burst_pattern(
                     request_template,
                     barrier,
                     log_responses,
+                    matcher_config_clone.as_ref(),
                 ).await
             });
             
@@ -401,6 +559,7 @@ async fn execute_ramp_pattern(
     initial_delay: Duration,
     increment: Duration,
     log_responses: bool,
+    matcher_config: Option<&ResponseMatcherConfig>,
 ) -> Vec<tokio::task::JoinHandle<Result<RequestTiming>>> {
     println!("  📈 Ramp: Starting {}ms delay, decreasing by {}ms each request", 
           initial_delay.as_millis(), increment.as_millis());
@@ -412,6 +571,7 @@ async fn execute_ramp_pattern(
         let thread_id = request_id % thread_count;
         let client = clients[request_id % clients.len()].clone();
         let request_template = request_templates[request_id % request_templates.len()].clone();
+        let matcher_config_clone = matcher_config.cloned();
         
         let handle = tokio::spawn(async move {
             execute_single_request_immediate(
@@ -420,6 +580,7 @@ async fn execute_ramp_pattern(
                 client,
                 request_template,
                 log_responses,
+                matcher_config_clone.as_ref(),
             ).await
         });
         
@@ -449,6 +610,7 @@ async fn execute_staggered_pattern(
     thread_count: usize,
     offset_micros: u64,
     log_responses: bool,
+    matcher_config: Option<&ResponseMatcherConfig>,
 ) -> Vec<tokio::task::JoinHandle<Result<RequestTiming>>> {
     println!("  ⚡ Staggered: {}μs ({:.2}ms) offset between requests", 
           offset_micros, offset_micros as f64 / 1000.0);
@@ -461,6 +623,7 @@ async fn execute_staggered_pattern(
         let client = clients[request_id % clients.len()].clone();
         let request_template = request_templates[request_id % request_templates.len()].clone();
         let launch_time = start_time + Duration::from_micros(offset_micros * request_id as u64);
+        let matcher_config_clone = matcher_config.cloned();
         
         let handle = tokio::spawn(async move {
             // Wait until scheduled launch time
@@ -475,6 +638,7 @@ async fn execute_staggered_pattern(
                 client,
                 request_template,
                 log_responses,
+                matcher_config_clone.as_ref(),
             ).await
         });
         
@@ -492,6 +656,7 @@ async fn execute_poisson_pattern(
     thread_count: usize,
     lambda: f64,
     log_responses: bool,
+    matcher_config: Option<&ResponseMatcherConfig>,
 ) -> Vec<tokio::task::JoinHandle<Result<RequestTiming>>> {
     println!("  🎲 Poisson: λ={} (avg {} requests/second)", lambda, lambda);
     
@@ -508,6 +673,7 @@ async fn execute_poisson_pattern(
         let thread_id = request_id % thread_count;
         let client = clients[request_id % clients.len()].clone();
         let request_template = request_templates[request_id % request_templates.len()].clone();
+        let matcher_config_clone = matcher_config.cloned();
         
         // Sample from exponential distribution for inter-arrival time
         let inter_arrival = exp_dist.sample(&mut rand::thread_rng());
@@ -524,6 +690,7 @@ async fn execute_poisson_pattern(
                 client,
                 request_template,
                 log_responses,
+                matcher_config_clone.as_ref(),
             ).await
         });
         
@@ -546,7 +713,7 @@ fn collect_execution_results(
     for result in results {
         match result {
             Ok(Ok(timing)) => {
-                if timing.success {
+                if timing.transport_success {
                     successful_requests += 1;
                 } else {
                     failed_requests += 1;
@@ -581,6 +748,7 @@ pub async fn execute_validation_requests(
     client_config: ClientConfig,
     request_templates: Vec<ParsedRequest>,
     log_responses: bool,
+    matcher_config: Option<ResponseMatcherConfig>,
 ) -> Result<ExecutionResults> {
     info!("🔍 Executing {} validation request(s)...", request_templates.len());
     
@@ -603,6 +771,7 @@ pub async fn execute_validation_requests(
             client.clone(),
             request_template.clone(),
             log_responses,
+            matcher_config.as_ref(),
         ).await?;
         
         results.push(result);
@@ -613,7 +782,7 @@ pub async fn execute_validation_requests(
     
     // Calculate metrics - simplified for validation
     let total_requests = results.len();
-    let successful_requests = results.iter().filter(|r| r.success).count();
+    let successful_requests = results.iter().filter(|r| r.transport_success).count();
     let failed_requests = total_requests - successful_requests;
     
     info!("🔍 Validation completed: {}/{} successful in {:?}", 
@@ -635,6 +804,7 @@ async fn execute_single_request_immediate(
     client: Client,
     request_template: ParsedRequest,
     log_responses: bool,
+    matcher_config: Option<&ResponseMatcherConfig>,
 ) -> Result<RequestTiming> {
     // Record start time immediately
     let start_time = Instant::now();
@@ -692,51 +862,55 @@ async fn execute_single_request_immediate(
     match result {
         Ok(response) => {
             let status_code = response.status().as_u16();
-            let success = response.status().is_success();
+            
+            // Extract headers using new helper function
+            let response_headers = crate::response_matchers::extract_response_headers(&response);
             
             // Always capture response body for race condition analysis
-            let (response_body, response_hash) = match response.text().await {
+            match response.text().await {
                 Ok(body) => {
                     if log_responses {
                         debug!("Request {} response [{}]: {}", request_id, status_code, body);
                     }
                     let hash = calculate_response_hash(&body);
-                    (Some(body), Some(hash))
+                    
+                    create_successful_request_timing(
+                        request_id,
+                        thread_id,
+                        start_time,
+                        end_time,
+                        duration_micros,
+                        status_code,
+                        Some(body),
+                        Some(hash),
+                        response_headers,
+                        matcher_config,
+                    )
                 }
                 Err(e) => {
                     debug!("Request {} response [{}]: Failed to read body: {}", request_id, status_code, e);
-                    (None, None)
+                    Ok(create_failed_request_timing(
+                        request_id,
+                        thread_id,
+                        start_time,
+                        end_time,
+                        duration_micros,
+                        format!("Failed to read response body: {}", e),
+                    ))
                 }
-            };
-            
-            Ok(RequestTiming {
-                request_id,
-                thread_id,
-                start_time,
-                end_time,
-                duration_micros,
-                status_code: Some(status_code),
-                success,
-                error_message: None,
-                response_body,
-                response_hash,
-            })
+            }
         }
         Err(e) => {
             debug!("Request {} failed: {}", request_id, e);
             
-            Ok(RequestTiming {
+            Ok(create_failed_request_timing(
                 request_id,
                 thread_id,
                 start_time,
                 end_time,
                 duration_micros,
-                status_code: None,
-                success: false,
-                error_message: Some(e.to_string()),
-                response_body: None,
-                response_hash: None,
-            })
+                e.to_string(),
+            ))
         }
     }
 }
@@ -749,6 +923,7 @@ async fn execute_single_request_with_barrier(
     request_template: ParsedRequest,
     barrier: Arc<Barrier>,
     log_responses: bool,
+    matcher_config: Option<&ResponseMatcherConfig>,
 ) -> Result<RequestTiming> {
     // Wait at barrier for synchronized start - critical for race condition detection
     debug!("Request {} waiting at barrier", request_id);
@@ -810,40 +985,48 @@ async fn execute_single_request_with_barrier(
     match result {
         Ok(response) => {
             let status_code = response.status().as_u16();
-            let success = response.status().is_success();
+            
+            // Extract headers using new helper function
+            let response_headers = crate::response_matchers::extract_response_headers(&response);
             
             // Always capture response body for race condition analysis
-            let (response_body, response_hash) = match response.text().await {
+            match response.text().await {
                 Ok(body) => {
                     if log_responses {
                         debug!("Request {} response [{}]: {}", request_id, status_code, body);
                     }
                     let hash = calculate_response_hash(&body);
-                    (Some(body), Some(hash))
+                    
+                    create_successful_request_timing(
+                        request_id,
+                        thread_id,
+                        start_time,
+                        end_time,
+                        duration_micros,
+                        status_code,
+                        Some(body),
+                        Some(hash),
+                        response_headers,
+                        matcher_config,
+                    )
                 }
                 Err(e) => {
                     debug!("Request {} response [{}]: Failed to read body: {}", request_id, status_code, e);
-                    (None, None)
+                    Ok(create_failed_request_timing(
+                        request_id,
+                        thread_id,
+                        start_time,
+                        end_time,
+                        duration_micros,
+                        format!("Failed to read response body: {}", e),
+                    ))
                 }
-            };
-            
-            Ok(RequestTiming {
-                request_id,
-                thread_id,
-                start_time,
-                end_time,
-                duration_micros,
-                status_code: Some(status_code),
-                success,
-                error_message: None,
-                response_body,
-                response_hash,
-            })
+            }
         }
         Err(e) => {
             debug!("Request {} failed: {}", request_id, e);
             
-            Ok(RequestTiming {
+            Ok(create_failed_request_timing(
                 request_id,
                 thread_id,
                 start_time,
